@@ -1,5 +1,5 @@
 import { CarPhysicsProfile } from '../config/cars';
-import { PLAYER_MAX_X } from './constants';
+import { PLAYER_HALF_W, PLAYER_MAX_X, ROAD_WIDTH } from './constants';
 import { InputState, PlayerSimState } from './types';
 
 export const PROGRESSION_DURATION_SEC = 120;
@@ -79,7 +79,8 @@ export function stepPlayerPhysics(
   physics: CarPhysicsProfile,
   difficultyProgress: number,
   dt: number,
-  ultiSpeedMultiplier = 1
+  ultiSpeedMultiplier = 1,
+  collisionHalfW = PLAYER_HALF_W
 ): void {
   // Nitro activation and drain/regen
   const canBoost = input.nitro && player.nitro > (player.wasBoosting ? 0.5 : 8);
@@ -142,22 +143,24 @@ export function stepPlayerPhysics(
     player.maxSpeedReached = player.speed;
   }
 
-  // Responsive lateral steering across all speed levels
+  // Responsive lateral steering across all speed levels, shaped by vehicle handling
   const steerDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const speedSteerFactor =
     (0.84 + 0.26 * difficultyProgress) * (ultiSpeedMultiplier > 1.05 ? 1.08 : 1);
   const targetVx = steerDir * physics.lateralSpeed * speedSteerFactor;
 
-  const lerpFactor = 1 - Math.exp(-12 * dt);
+  const steerResponse = Math.max(5.5, physics.steeringResponsiveness ?? 12);
+  const lerpFactor = 1 - Math.exp(-steerResponse * dt);
   player.vx += (targetVx - player.vx) * lerpFactor;
   player.x += player.vx * dt;
 
-  // Guardrail soft clamp
-  if (player.x < -PLAYER_MAX_X) {
-    player.x = -PLAYER_MAX_X;
+  // Dynamic guardrail soft clamp based on vehicle width
+  const dynamicMaxX = Math.min(PLAYER_MAX_X, ROAD_WIDTH / 2 - (collisionHalfW + 0.65));
+  if (player.x < -dynamicMaxX) {
+    player.x = -dynamicMaxX;
     if (player.vx < 0) player.vx *= 0.2;
-  } else if (player.x > PLAYER_MAX_X) {
-    player.x = PLAYER_MAX_X;
+  } else if (player.x > dynamicMaxX) {
+    player.x = dynamicMaxX;
     if (player.vx > 0) player.vx *= 0.2;
   }
 

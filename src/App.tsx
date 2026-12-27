@@ -7,6 +7,7 @@ import { Navbar } from './components/layout/Navbar';
 import { PlayerNameModal } from './components/ui/PlayerNameModal';
 import { SettingsModal } from './components/ui/SettingsModal';
 import { UltiSelectionModal } from './components/ui/UltiSelectionModal';
+import { UnlockRewardModal } from './components/ui/UnlockRewardModal';
 import { useGameStore } from './store/useGameStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -93,6 +94,7 @@ export default function App() {
         <PlayerNameModal />
         <UltiSelectionModal />
         <SettingsModal />
+        <UnlockRewardModal />
       </div>
     </ErrorBoundary>
   );

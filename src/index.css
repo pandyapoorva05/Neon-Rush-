@@ -275,7 +275,31 @@
   .title-neon-glow,
   .cyber-glitch-subtle,
   .time-glitch-overlay,
-  .nitro-speedlines {
+  .nitro-speedlines,
+  .stage-banner-anim {
     animation: none !important;
   }
+}
+
+@keyframes stageBannerLifecycle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  10% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  90% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.stage-banner-anim {
+  animation: stageBannerLifecycle 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

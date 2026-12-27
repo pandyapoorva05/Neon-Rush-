@@ -12,6 +12,11 @@ export interface CollisionOutcome {
 export interface CollisionOptions {
   invincible?: boolean;
   rageDestroy?: boolean;
+  collisionProfile?: {
+    halfW: number;
+    halfL: number;
+    grazeForgiveness?: number;
+  };
 }
 
 export function evaluateCollisions(
@@ -23,8 +28,12 @@ export function evaluateCollisions(
   const destroyedEntities: TrafficEntity[] = [];
   let shieldDeflected = false;
 
-  const pW = PLAYER_HALF_W - 0.1;
-  const pL = PLAYER_HALF_L - 0.12;
+  const baseHalfW = options?.collisionProfile?.halfW ?? PLAYER_HALF_W;
+  const baseHalfL = options?.collisionProfile?.halfL ?? PLAYER_HALF_L;
+  const grazeForgiveness = options?.collisionProfile?.grazeForgiveness ?? 0.1;
+
+  const pW = Math.max(0.62, baseHalfW - grazeForgiveness);
+  const pL = Math.max(1.45, baseHalfL - 0.12);
 
   for (const e of entities) {
     if (!e.active) continue;

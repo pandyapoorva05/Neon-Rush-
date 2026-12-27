@@ -118,9 +118,10 @@ export function HomeScene({ isLaunching = false }: HomeSceneProps) {
     const parallaxX = isLaunching ? 0 : pointerTargetX.current * 0.25;
     const parallaxY = isLaunching ? 0 : pointerTargetY.current * -0.12;
 
+    const extraLength = Math.max(0, car.collisionProfile.halfL - 2.2);
     const baseCamX = (isDesktopSplit ? 0.25 : 0) + parallaxX;
-    const baseCamY = (isDesktopSplit ? 1.52 : 1.68) + parallaxY - zoom * 0.22;
-    const baseCamZ = (isDesktopSplit ? 5.15 : 5.75) - zoom * 1.45;
+    const baseCamY = (isDesktopSplit ? 1.52 : 1.68) + extraLength * 0.34 + parallaxY - zoom * 0.22;
+    const baseCamZ = (isDesktopSplit ? 5.15 : 5.75) + extraLength * 1.45 - zoom * 1.45;
 
     camera.position.x += (baseCamX - camera.position.x) * (1 - Math.exp(-6 * dt));
     camera.position.y += (baseCamY - camera.position.y) * (1 - Math.exp(-6 * dt));

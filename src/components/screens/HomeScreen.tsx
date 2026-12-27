@@ -12,14 +12,14 @@ import {
   Wrench,
 } from 'lucide-react';
 import { audioManager } from '../../audio/AudioManager';
-import { getCarById } from '../../config/cars';
+import { CARS, getCarById, getClassMeta } from '../../config/cars';
 import { QUALITY_CONFIGS } from '../../config/theme';
 import { getTrackById } from '../../config/tracks';
 import { getUltiById } from '../../config/ultis';
 import { useCountUp } from '../../hooks/useCountUp';
 import { HomeScene } from '../../scenes/HomeScene';
 import { useGameStore } from '../../store/useGameStore';
-import { useProfileStore } from '../../store/useProfileStore';
+import { getNextUnlockCandidate, useProfileStore } from '../../store/useProfileStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { checkWebGLSupport } from '../../utils/webgl';
 import { WebGLFallback } from '../ErrorBoundary';
@@ -41,6 +41,8 @@ export function HomeScreen() {
   const setShowSettingsModal = useGameStore((s) => s.setShowSettingsModal);
 
   const selectedCarId = useProfileStore((s) => s.selectedCarId);
+  const unlockedCarIds = useProfileStore((s) => s.unlockedCarIds);
+  const careerPoints = useProfileStore((s) => s.careerPoints);
   const selectedTrackId = useProfileStore((s) => s.selectedTrackId);
   const selectedUltiId = useProfileStore((s) => s.selectedUltiId);
   const bestScoreByTrack = useProfileStore((s) => s.bestScoreByTrack);
@@ -52,6 +54,11 @@ export function HomeScreen() {
   const webgl = useMemo(() => checkWebGLSupport(), []);
 
   const activeCar = getCarById(selectedCarId);
+  const activeClassMeta = getClassMeta(activeCar.vehicleClass);
+  const nextUnlock = useMemo(
+    () => getNextUnlockCandidate(careerPoints, unlockedCarIds),
+    [careerPoints, unlockedCarIds]
+  );
   const activeTrack = getTrackById(selectedTrackId);
   const activeUlti = getUltiById(selectedUltiId);
   const bestTrackScore = bestScoreByTrack[selectedTrackId] ?? 0;
@@ -327,11 +334,11 @@ export function HomeScreen() {
             <div className="flex justify-center lg:justify-end">
               <div className="holo-card rounded-xl px-4 py-2.5 inline-flex items-center gap-4 pointer-events-auto">
                 <div>
-                  <div className="text-[10px] font-mono tracking-[0.22em] text-[#00F5FF]">
-                    {activeCar.codename}
+                  <div className="text-[10px] font-mono tracking-[0.22em] text-[#C9FF00]">
+                    {activeCar.manufacturer} • {activeClassMeta.label}
                   </div>
                   <div className="font-display text-lg sm:text-xl font-black tracking-wider text-[#F1F5FF]">
-                    {activeCar.name}
+                    {String(activeCar.number).padStart(2, '0')} — {activeCar.name}
                   </div>
                 </div>
                 <div className="h-8 w-px bg-white/15" />
@@ -341,21 +348,22 @@ export function HomeScreen() {
                     audioManager.playUiClick();
                     navigate('garage');
                   }}
-                  className="text-[11px] font-mono text-[#A855F7] hover:text-[#00F5FF] transition-colors"
+                  className="text-[11px] font-mono text-[#00F5FF] hover:text-[#C9FF00] transition-colors"
                 >
-                  NEON GARAGE ›
+                  {unlockedCarIds.length}/{CARS.length} GARAGE ›
                 </button>
               </div>
             </div>
 
             <div className="mt-auto flex justify-center lg:justify-end">
               <div className="holo-card rounded-xl px-4 py-3 w-full max-w-md pointer-events-auto">
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-5 gap-2.5">
                   {[
-                    { label: 'SPEED', val: activeCar.stats.topSpeed, color: '#00F5FF' },
-                    { label: 'ACCEL', val: activeCar.stats.acceleration, color: '#3B82F6' },
-                    { label: 'HANDL', val: activeCar.stats.handling, color: '#A855F7' },
-                    { label: 'ENERGY', val: activeCar.stats.nitro, color: '#FF00A8' },
+                    { label: 'SPD', val: activeCar.stats.topSpeed, color: '#C9FF00' },
+                    { label: 'ACC', val: activeCar.stats.acceleration, color: '#00F5FF' },
+                    { label: 'HDL', val: activeCar.stats.handling, color: '#3B82F6' },
+                    { label: 'ENG', val: activeCar.stats.energyEfficiency, color: '#A855F7' },
+                    { label: 'DUR', val: activeCar.stats.durability, color: '#FF00A8' },
                   ].map((stat) => (
                     <div key={stat.label}>
                       <div className="flex items-center justify-between text-[10px] font-mono mb-1">
@@ -400,12 +408,16 @@ export function HomeScreen() {
             <div className="mt-2 flex items-baseline justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-display text-sm sm:text-base font-bold tracking-wide text-[#F1F5FF] truncate">
-                  {activeCar.name}
+                  {String(activeCar.number).padStart(2, '0')} — {activeCar.name}
                 </div>
-                <div className="text-xs text-slate-400 mt-0.5 truncate">{activeCar.tagline}</div>
+                <div className="text-xs text-slate-400 mt-0.5 truncate">
+                  {nextUnlock
+                    ? `Next: ${nextUnlock.car.name} (${nextUnlock.remainingPoints.toLocaleString()} pts)`
+                    : `Full Collection (${unlockedCarIds.length}/${CARS.length})`}
+                </div>
               </div>
-              <span className="font-mono text-xs text-[#00F5FF] shrink-0">
-                SPD {activeCar.stats.topSpeed}
+              <span className="font-mono text-xs text-[#C9FF00] shrink-0">
+                {careerPoints.toLocaleString()} PTS
               </span>
             </div>
           </button>

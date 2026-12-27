@@ -18,9 +18,8 @@ export function GameHUD() {
   const hud = useGameStore((s) => s.hud);
   const gamePhase = useGameStore((s) => s.gamePhase);
   const countdownText = useGameStore((s) => s.countdownText);
-  const nearMissToast = useGameStore((s) => s.nearMissToast);
-  const ultiEventToast = useGameStore((s) => s.ultiEventToast);
-  const stageToast = useGameStore((s) => s.stageToast);
+  const stageNotification = useGameStore((s) => s.stageNotification);
+  const eventNotification = useGameStore((s) => s.eventNotification);
   const pauseGame = useGameStore((s) => s.pauseGame);
   const requestUltiActivate = useGameStore((s) => s.requestUltiActivate);
   const setShowSettingsModal = useGameStore((s) => s.setShowSettingsModal);
@@ -37,17 +36,6 @@ export function GameHUD() {
   const showFps = useSettingsStore((s) => s.showFps);
   const toggleMuted = useSettingsStore((s) => s.toggleMuted);
 
-  const [visibleToast, setVisibleToast] = useState<{ id: number; bonus: number } | null>(null);
-  const [visibleUltiToast, setVisibleUltiToast] = useState<{
-    id: number;
-    label: string;
-    color?: string;
-  } | null>(null);
-  const [visibleStageToast, setVisibleStageToast] = useState<{
-    id: number;
-    label: string;
-    color?: string;
-  } | null>(null);
   const [showGoBanner, setShowGoBanner] = useState(false);
   const [fps, setFps] = useState(60);
 
@@ -69,27 +57,6 @@ export function GameHUD() {
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
   }, [showFps]);
-
-  useEffect(() => {
-    if (!nearMissToast) return;
-    setVisibleToast(nearMissToast);
-    const t = window.setTimeout(() => setVisibleToast(null), 1100);
-    return () => window.clearTimeout(t);
-  }, [nearMissToast]);
-
-  useEffect(() => {
-    if (!ultiEventToast) return;
-    setVisibleUltiToast(ultiEventToast);
-    const t = window.setTimeout(() => setVisibleUltiToast(null), 1500);
-    return () => window.clearTimeout(t);
-  }, [ultiEventToast]);
-
-  useEffect(() => {
-    if (!stageToast) return;
-    setVisibleStageToast(stageToast);
-    const t = window.setTimeout(() => setVisibleStageToast(null), 2000);
-    return () => window.clearTimeout(t);
-  }, [stageToast]);
 
   useEffect(() => {
     if (gamePhase === 'playing' && countdownText === 'GO!') {
@@ -231,7 +198,50 @@ export function GameHUD() {
         </div>
       </div>
 
-      {/* Center Countdown / Stage Transition / Ulti / Near-Miss Popups */}
+      {/* Upper Editorial Stage Notification (non-obstructive, single slot, no pill clutter) */}
+      {stageNotification && gamePhase !== 'paused' && gamePhase !== 'gameover' && (
+        <div
+          key={stageNotification.id}
+          aria-live="polite"
+          className="pointer-events-none fixed top-[74px] sm:top-[84px] left-1/2 -translate-x-1/2 z-20"
+        >
+          <div className="stage-banner-anim bg-[#0b0c12]/95 border border-white/15 border-l-2 border-l-[#C9FF00] px-5 py-2 rounded-sm shadow-lg text-center min-w-[196px]">
+            <div className="font-mono text-[10px] font-bold tracking-[0.28em] text-[#C9FF00] uppercase leading-none">
+              {stageNotification.stageCode}
+            </div>
+            <div className="font-display text-sm sm:text-base font-black tracking-[0.16em] text-[#F8FAFC] uppercase mt-1 leading-none">
+              {stageNotification.stageName}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unobtrusive Top-Right Gameplay Telemetry Event Notification (single slot) */}
+      {eventNotification && gamePhase === 'playing' && (
+        <div
+          key={eventNotification.id}
+          className={`pointer-events-none fixed right-3 sm:right-5 z-20 transition-all duration-150 ${
+            stageNotification ? 'top-[132px] sm:top-[84px]' : 'top-[74px] sm:top-[84px]'
+          }`}
+        >
+          <div
+            className="bg-[#0b0c12]/90 border border-white/15 px-3.5 py-1.5 rounded-sm flex items-center gap-2 shadow-md"
+            style={{ borderLeftWidth: '2px', borderLeftColor: eventNotification.color }}
+          >
+            {eventNotification.category === 'near-miss' && (
+              <Zap className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+            )}
+            <span
+              className="font-mono text-[11px] font-bold tracking-wider uppercase"
+              style={{ color: eventNotification.color }}
+            >
+              {eventNotification.label}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Center Countdown / GO Banner ONLY (never during active driving) */}
       <div className="relative z-10 flex flex-col items-center justify-center my-auto">
         {gamePhase === 'countdown' && (
           <div className="font-display text-7xl sm:text-8xl font-black tracking-widest text-white drop-shadow-[0_0_32px_rgba(0,245,255,0.9)] animate-pulse">
@@ -241,54 +251,6 @@ export function GameHUD() {
         {showGoBanner && (
           <div className="font-display text-6xl sm:text-7xl font-black tracking-[0.2em] text-[#00F5FF] drop-shadow-[0_0_30px_rgba(0,245,255,0.85)]">
             OVERDRIVE
-          </div>
-        )}
-
-        {visibleStageToast && (
-          <div
-            key={visibleStageToast.id}
-            className="glass-panel px-5 py-1.5 rounded-full mb-2 transition-all"
-            style={{
-              borderColor: visibleStageToast.color ?? '#A855F7',
-              boxShadow: `0 0 22px ${(visibleStageToast.color ?? '#A855F7')}55`,
-            }}
-          >
-            <span
-              className="font-display text-xs sm:text-sm font-black tracking-[0.2em]"
-              style={{ color: visibleStageToast.color ?? '#ffffff' }}
-            >
-              {visibleStageToast.label}
-            </span>
-          </div>
-        )}
-
-        {visibleUltiToast && (
-          <div
-            key={visibleUltiToast.id}
-            className="glass-panel px-5 py-2 rounded-full flex items-center gap-2 mb-2 animate-pulse"
-            style={{
-              borderColor: visibleUltiToast.color ?? '#00F5FF',
-              boxShadow: `0 0 24px ${(visibleUltiToast.color ?? '#00F5FF')}55`,
-            }}
-          >
-            <span
-              className="font-display text-xs sm:text-sm font-black tracking-[0.16em]"
-              style={{ color: visibleUltiToast.color ?? '#ffffff' }}
-            >
-              {visibleUltiToast.label}
-            </span>
-          </div>
-        )}
-
-        {visibleToast && (
-          <div
-            key={visibleToast.id}
-            className="mt-1 glass-panel-pink px-4 py-1.5 rounded-full flex items-center gap-2 animate-bounce"
-          >
-            <Zap className="w-4 h-4 text-[#FBBF24]" />
-            <span className="font-display text-xs sm:text-sm font-bold tracking-wider text-white">
-              NEAR MISS +{visibleToast.bonus}
-            </span>
           </div>
         )}
       </div>

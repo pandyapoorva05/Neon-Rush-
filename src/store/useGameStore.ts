@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import { UltiId } from '../config/ultis';
+import {
+  EventNotification,
+  EventNotificationCategory,
+  StageNotification,
+  notificationManager,
+} from '../game/notifications';
 
 export type AppRoute =
   | 'home'
@@ -38,12 +44,16 @@ export interface HudSnapshot {
 }
 
 export interface GameOverSummary {
+  runId: string;
   finalScore: number;
   distance: number;
   survivalTimeSec: number;
   maxSpeedKmh: number;
   bestScore: number;
   creditsEarned: number;
+  careerPointsEarned: number;
+  totalCareerPoints: number;
+  newlyUnlockedCarIds: string[];
   nearMissCount: number;
   highestDifficultyStage: string;
   ultisUsed: string[];
@@ -56,11 +66,12 @@ interface GameStoreState {
   gamePhase: GamePhase;
   countdownText: string;
   hud: HudSnapshot;
-  nearMissToast: { id: number; bonus: number } | null;
-  ultiEventToast: HudToast | null;
-  stageToast: HudToast | null;
+  stageNotification: StageNotification | null;
+  eventNotification: EventNotification | null;
   ultiActivateTriggerNonce: number;
   lastRunSummary: GameOverSummary | null;
+  pendingRewardCarIds: string[];
+  garageInspectCarId: string | null;
   showNamePrompt: boolean;
   showUltiModal: boolean;
   showSettingsModal: boolean;
@@ -74,10 +85,21 @@ interface GameStoreState {
   resumeGame: () => void;
   updateHud: (hud: HudSnapshot) => void;
   triggerNearMissToast: (bonus: number) => void;
-  triggerUltiToast: (label: string, color?: string) => void;
-  triggerStageToast: (label: string, color?: string) => void;
+  triggerUltiToast: (label: string, color?: string, dedupKey?: string) => void;
+  triggerEventToast: (params: {
+    category: EventNotificationCategory;
+    label: string;
+    color?: string;
+    dedupKey?: string;
+    durationMs?: number;
+  }) => void;
+  triggerStageTransition: (stageIndex: number, stageName: string) => boolean;
   requestUltiActivate: () => void;
   finishGame: (summary: GameOverSummary) => void;
+  dismissCurrentReward: () => void;
+  clearRewards: () => void;
+  openGarageCar: (carId: string) => void;
+  setGarageInspectCarId: (carId: string | null) => void;
   setShowNamePrompt: (show: boolean) => void;
   setShowUltiModal: (show: boolean) => void;
   setShowSettingsModal: (show: boolean) => void;
@@ -102,21 +124,18 @@ const initialHud: HudSnapshot = {
   orbsCollected: 0,
 };
 
-let toastIdCounter = 1;
-let ultiToastIdCounter = 1;
-let stageToastIdCounter = 1;
-
 export const useGameStore = create<GameStoreState>((set, get) => ({
   route: 'home',
   runNonce: 0,
   gamePhase: 'idle',
   countdownText: '3',
   hud: { ...initialHud },
-  nearMissToast: null,
-  ultiEventToast: null,
-  stageToast: null,
+  stageNotification: null,
+  eventNotification: null,
   ultiActivateTriggerNonce: 0,
   lastRunSummary: null,
+  pendingRewardCarIds: [],
+  garageInspectCarId: null,
   showNamePrompt: false,
   showUltiModal: false,
   showSettingsModal: false,
@@ -126,37 +145,42 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       get().startRace();
       return;
     }
-    set({ route, gamePhase: 'idle' });
+    notificationManager.reset('idle');
+    set({ route, gamePhase: 'idle', stageNotification: null, eventNotification: null });
   },
 
   startRace: () => {
-    set((s) => ({
+    const nextNonce = get().runNonce + 1;
+    notificationManager.reset(`run-${nextNonce}`);
+    set({
       route: 'game',
-      runNonce: s.runNonce + 1,
+      runNonce: nextNonce,
       gamePhase: 'countdown',
       countdownText: '3',
       hud: { ...initialHud },
-      nearMissToast: null,
-      ultiEventToast: null,
-      stageToast: null,
+      stageNotification: null,
+      eventNotification: null,
+      pendingRewardCarIds: [],
       showUltiModal: false,
       showSettingsModal: false,
-    }));
+    });
   },
 
   restartRace: () => {
-    set((s) => ({
+    const nextNonce = get().runNonce + 1;
+    notificationManager.reset(`run-${nextNonce}`);
+    set({
       route: 'game',
-      runNonce: s.runNonce + 1,
+      runNonce: nextNonce,
       gamePhase: 'countdown',
       countdownText: '3',
       hud: { ...initialHud },
-      nearMissToast: null,
-      ultiEventToast: null,
-      stageToast: null,
+      stageNotification: null,
+      eventNotification: null,
+      pendingRewardCarIds: [],
       showUltiModal: false,
       showSettingsModal: false,
-    }));
+    });
   },
 
   setGamePhase: (gamePhase) => set({ gamePhase }),
@@ -180,18 +204,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   updateHud: (hud) => set({ hud }),
 
   triggerNearMissToast: (bonus) => {
-    const id = toastIdCounter++;
-    set({ nearMissToast: { id, bonus } });
+    notificationManager.notifyEvent({
+      category: 'near-miss',
+      label: `NEAR MISS +${bonus}`,
+      color: '#FBBF24',
+      durationMs: 1100,
+    });
   },
 
-  triggerUltiToast: (label, color) => {
-    const id = ultiToastIdCounter++;
-    set({ ultiEventToast: { id, label, color } });
+  triggerUltiToast: (label, color = '#00F5FF', dedupKey) => {
+    notificationManager.notifyEvent({
+      category: 'ulti',
+      label,
+      color,
+      dedupKey,
+      durationMs: 1500,
+    });
   },
 
-  triggerStageToast: (label, color) => {
-    const id = stageToastIdCounter++;
-    set({ stageToast: { id, label, color } });
+  triggerEventToast: (params) => {
+    notificationManager.notifyEvent(params);
+  },
+
+  triggerStageTransition: (stageIndex, stageName) => {
+    return notificationManager.notifyStageTransition(stageIndex, stageName, 2000);
   },
 
   requestUltiActivate: () => {
@@ -201,10 +237,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   finishGame: (summary) => {
     set({
       lastRunSummary: summary,
+      pendingRewardCarIds: [...summary.newlyUnlockedCarIds],
       gamePhase: 'gameover',
       route: 'gameover',
     });
   },
+
+  dismissCurrentReward: () => {
+    set((s) => ({
+      pendingRewardCarIds: s.pendingRewardCarIds.slice(1),
+    }));
+  },
+
+  clearRewards: () => set({ pendingRewardCarIds: [] }),
+
+  openGarageCar: (carId) => {
+    set({
+      pendingRewardCarIds: [],
+      garageInspectCarId: carId,
+      route: 'garage',
+      gamePhase: 'idle',
+    });
+  },
+
+  setGarageInspectCarId: (garageInspectCarId) => set({ garageInspectCarId }),
 
   setShowNamePrompt: (showNamePrompt) => set({ showNamePrompt }),
 
@@ -212,3 +268,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setShowSettingsModal: (showSettingsModal) => set({ showSettingsModal }),
 }));
+
+notificationManager.subscribe((snapshot) => {
+  useGameStore.setState({
+    stageNotification: snapshot.stageNotification,
+    eventNotification: snapshot.eventNotification,
+  });
+});

@@ -14,6 +14,7 @@ import {
 } from '../game/constants';
 import { evaluateCollisions } from '../game/collision';
 import { liveInputState, resetInputState } from '../game/input';
+import { notificationManager } from '../game/notifications';
 import { OrbManager } from '../game/orbs';
 import { createInitialPlayerState, DIFFICULTY_STAGES, stepPlayerPhysics } from '../game/physics';
 import { calculateCreditsEarned, stepScoring } from '../game/scoring';
@@ -38,13 +39,17 @@ interface ParticleSlot {
 }
 
 const SHARED_TRAFFIC_MAT_DARK = new THREE.MeshStandardMaterial({
-  color: '#0d101d',
-  metalness: 0.7,
-  roughness: 0.3,
+  color: '#00d4ff',
+  emissive: '#3b82f6',
+  emissiveIntensity: 0.45,
+  metalness: 0.35,
+  roughness: 0.25,
 });
 const SHARED_TRAFFIC_MAT_GLASS = new THREE.MeshStandardMaterial({
-  color: '#060914',
-  metalness: 0.9,
+  color: '#08142b',
+  emissive: '#00F5FF',
+  emissiveIntensity: 0.38,
+  metalness: 0.85,
   roughness: 0.1,
 });
 const SHARED_BARRIER_MAT = new THREE.MeshStandardMaterial({
@@ -111,11 +116,17 @@ function TrafficVehicleMesh({ kind, color }: { kind: TrafficKind; color: string 
         <mesh position={[0, 0.55, 2.57]} material={SHARED_HAZARD_GLOW}>
           <boxGeometry args={[1.7, 0.16, 0.06]} />
         </mesh>
-        <mesh position={[-0.99, 0.55, 0]} material={accentMat}>
-          <boxGeometry args={[0.04, 0.08, 4.6]} />
+        <mesh position={[0, 0.42, -2.57]} material={accentMat}>
+          <boxGeometry args={[1.68, 0.14, 0.06]} />
         </mesh>
-        <mesh position={[0.99, 0.55, 0]} material={accentMat}>
-          <boxGeometry args={[0.04, 0.08, 4.6]} />
+        <mesh position={[-0.99, 0.42, 0]} material={accentMat}>
+          <boxGeometry args={[0.06, 0.1, 4.8]} />
+        </mesh>
+        <mesh position={[0.99, 0.42, 0]} material={accentMat}>
+          <boxGeometry args={[0.06, 0.1, 4.8]} />
+        </mesh>
+        <mesh position={[0, 1.54, 0]} material={accentMat}>
+          <boxGeometry args={[1.65, 0.05, 4.5]} />
         </mesh>
       </group>
     );
@@ -133,15 +144,18 @@ function TrafficVehicleMesh({ kind, color }: { kind: TrafficKind; color: string 
       <mesh position={[0, 0.58, 1.99]} material={SHARED_HAZARD_GLOW}>
         <boxGeometry args={[1.55, 0.1, 0.05]} />
       </mesh>
-      <mesh position={[-0.9, 0.45, 0]} material={accentMat}>
-        <boxGeometry args={[0.04, 0.06, 3.3]} />
+      <mesh position={[0, 0.45, -1.99]} material={accentMat}>
+        <boxGeometry args={[1.5, 0.09, 0.05]} />
       </mesh>
-      <mesh position={[0.9, 0.45, 0]} material={accentMat}>
-        <boxGeometry args={[0.04, 0.06, 3.3]} />
+      <mesh position={[-0.91, 0.4, 0]} material={accentMat}>
+        <boxGeometry args={[0.055, 0.075, 3.65]} />
+      </mesh>
+      <mesh position={[0.91, 0.4, 0]} material={accentMat}>
+        <boxGeometry args={[0.055, 0.075, 3.65]} />
       </mesh>
       {isInterceptor && (
-        <mesh position={[0, 0.94, 1.75]} material={SHARED_TRAFFIC_MAT_DARK}>
-          <boxGeometry args={[1.72, 0.07, 0.3]} />
+        <mesh position={[0, 0.94, 1.75]} material={accentMat}>
+          <boxGeometry args={[1.76, 0.07, 0.32]} />
         </mesh>
       )}
     </group>
@@ -159,7 +173,7 @@ export function GameScene() {
   const updateHud = useGameStore((s) => s.updateHud);
   const triggerNearMissToast = useGameStore((s) => s.triggerNearMissToast);
   const triggerUltiToast = useGameStore((s) => s.triggerUltiToast);
-  const triggerStageToast = useGameStore((s) => s.triggerStageToast);
+  const triggerStageTransition = useGameStore((s) => s.triggerStageTransition);
   const finishGame = useGameStore((s) => s.finishGame);
 
   const selectedCarId = useProfileStore((s) => s.selectedCarId);
@@ -214,6 +228,11 @@ export function GameScene() {
   const hudSyncTimerRef = useRef(0);
   const lastTriggerNonceRef = useRef(ultiActivateTriggerNonce);
   const wasUltiReadyRef = useRef(false);
+  const previousStageRef = useRef<number | null>(null);
+  const carRef = useRef(car);
+  carRef.current = car;
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
 
   const [fxBoost, setFxBoost] = useState(0);
   const [fxCrash, setFxCrash] = useState(0);
@@ -222,10 +241,11 @@ export function GameScene() {
   const [activeUltiColor, setActiveUltiColor] = useState<string | null>(null);
   const [fxGlitch, setFxGlitch] = useState(0);
 
-  // Reset entire simulation when a new run starts
+  // Reset entire simulation strictly when runNonce changes (prevents StrictMode/ref resets mid-run)
   useEffect(() => {
     resetInputState();
-    playerSimRef.current = createInitialPlayerState(car.physics);
+    notificationManager.reset(`run-${runNonce}`);
+    playerSimRef.current = createInitialPlayerState(carRef.current.physics);
     speedRef.current = 0;
     worldSpeedRef.current = 0;
     trafficManagerRef.current.reset();
@@ -235,6 +255,7 @@ export function GameScene() {
     crashTimerRef.current = 0;
     hudSyncTimerRef.current = 0;
     wasUltiReadyRef.current = false;
+    previousStageRef.current = null;
     lastTriggerNonceRef.current = useGameStore.getState().ultiActivateTriggerNonce;
 
     setFxBoost(0);
@@ -249,17 +270,19 @@ export function GameScene() {
     audioManager.setRaceActive(true);
     setCountdownText('3');
 
-    camera.position.set(1.1, 3.3, 7.6);
-    camera.lookAt(1.6, 1.0, -14);
-    if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = 62;
-      camera.updateProjectionMatrix();
+    const cam = cameraRef.current;
+    cam.position.set(1.1, 3.3, 7.6);
+    cam.lookAt(1.6, 1.0, -14);
+    if (cam instanceof THREE.PerspectiveCamera) {
+      cam.fov = 62;
+      cam.updateProjectionMatrix();
     }
 
     return () => {
       audioManager.setRaceActive(false);
+      notificationManager.reset(`cleanup-${runNonce}`);
     };
-  }, [runNonce, car, camera, setCountdownText]);
+  }, [runNonce, setCountdownText]);
 
   // Sync paused state
   useEffect(() => {
@@ -388,7 +411,15 @@ export function GameScene() {
           finalDist,
           player.bonusCreditsAccum
         );
-        const { isNewRecord, previousBest } = recordRunResult({
+        const runId = `run-${runNonce}`;
+        const {
+          isNewRecord,
+          previousBest,
+          careerPointsEarned,
+          totalCareerPoints,
+          newlyUnlockedCarIds,
+        } = recordRunResult({
+          runId,
           score: finalScore,
           distance: finalDist,
           maxSpeedKmh,
@@ -399,12 +430,16 @@ export function GameScene() {
 
         audioManager.playGameOver();
         finishGame({
+          runId,
           finalScore,
           distance: finalDist,
           survivalTimeSec: Math.round(player.elapsedTime),
           maxSpeedKmh,
           bestScore: Math.max(previousBest, finalScore),
           creditsEarned,
+          careerPointsEarned,
+          totalCareerPoints,
+          newlyUnlockedCarIds,
           nearMissCount: player.nearMissCount,
           highestDifficultyStage: DIFFICULTY_STAGES[player.highestStageIndex]?.name ?? 'ROOKIE',
           ultisUsed: [...player.ultisUsed],
@@ -439,7 +474,11 @@ export function GameScene() {
       wasUltiReadyRef.current = false;
 
       audioManager.playUltiActivate();
-      triggerUltiToast(`${equippedUlti.name} ACTIVATED`, equippedUlti.color);
+      triggerUltiToast(
+        `${equippedUlti.name} ACTIVATED`,
+        equippedUlti.color,
+        `ulti-activate:${player.ultisUsed.length}`
+      );
       setActiveUltiColor(equippedUlti.color);
       setParticleColor(equippedUlti.color);
       setFxGlitch(equippedUlti.glitchEffect ? 1 : 0);
@@ -474,7 +513,11 @@ export function GameScene() {
         player.ultiDurationSec = 0;
         activeUlti = null;
         audioManager.playUltiExpire();
-        triggerUltiToast(`${expiredName} EXPIRED`, '#94a3b8');
+        triggerUltiToast(
+          `${expiredName} EXPIRED`,
+          '#94a3b8',
+          `ulti-expire:${player.ultisUsed.length}`
+        );
         setActiveUltiColor(null);
         setFxGlitch(0);
         setParticleColor('#00F5FF');
@@ -487,10 +530,13 @@ export function GameScene() {
       track.trafficBaseMultiplier
     );
 
-    if (difficulty.stageIndex > player.highestStageIndex) {
-      player.highestStageIndex = difficulty.stageIndex;
-      audioManager.playStageUp();
-      triggerStageToast(`STAGE // ${difficulty.stageName}`, difficulty.stageColor);
+    if (difficulty.stageIndex !== previousStageRef.current) {
+      previousStageRef.current = difficulty.stageIndex;
+      player.highestStageIndex = Math.max(player.highestStageIndex, difficulty.stageIndex);
+      if (difficulty.stageIndex > 0) {
+        audioManager.playStageUp();
+      }
+      triggerStageTransition(difficulty.stageIndex, difficulty.stageName);
     }
     audioManager.setIntensity(difficulty.progress);
 
@@ -499,7 +545,15 @@ export function GameScene() {
     const slowWorldFactor = activeUlti?.slowWorldFactor ?? 1;
     const freezeTraffic = false;
 
-    stepPlayerPhysics(player, liveInputState, car.physics, difficulty.progress, dt, ultiSpeedMult);
+    stepPlayerPhysics(
+      player,
+      liveInputState,
+      car.physics,
+      difficulty.progress,
+      dt,
+      ultiSpeedMult,
+      car.collisionProfile.halfW
+    );
     speedRef.current = player.speed;
     worldSpeedRef.current = player.speed * slowWorldFactor;
 
@@ -524,6 +578,11 @@ export function GameScene() {
     const collision = evaluateCollisions(player, tm.entities, {
       invincible: activeUlti?.invincible ?? false,
       rageDestroy: false,
+      collisionProfile: {
+        halfW: car.collisionProfile.halfW,
+        halfL: car.collisionProfile.halfL,
+        grazeForgiveness: car.physics.grazeForgiveness,
+      },
     });
 
     // Sync traffic visual meshes directly via refs
@@ -566,7 +625,10 @@ export function GameScene() {
       player.bonusCreditsAccum += orbPickup.creditsGain;
       player.nitro = Math.min(car.physics.nitroCapacity, player.nitro + orbPickup.nitroGain);
       if (!activeUlti) {
-        player.ultiEnergy = Math.min(100, player.ultiEnergy + orbPickup.energyGain);
+        player.ultiEnergy = Math.min(
+          100,
+          player.ultiEnergy + orbPickup.energyGain * car.physics.overdriveChargeMultiplier
+        );
       }
       audioManager.playOrbCollect();
     }
@@ -640,13 +702,15 @@ export function GameScene() {
 
       if (player.distance >= player.nextObjectiveDistance) {
         objectiveCharge = 15;
+        const completedMilestone = player.nextObjectiveDistance;
         player.nextObjectiveDistance += 400;
-        triggerUltiToast('OBJECTIVE +15% ULTI', '#38bdf8');
+        triggerUltiToast('OBJECTIVE +15% ULTI', '#38bdf8', `objective-${completedMilestone}`);
       }
 
+      const rawGain = passiveCharge + scoreCharge + nearMissCharge + objectiveCharge;
       player.ultiEnergy = Math.min(
         100,
-        player.ultiEnergy + passiveCharge + scoreCharge + nearMissCharge + objectiveCharge
+        player.ultiEnergy + rawGain * car.physics.overdriveChargeMultiplier
       );
 
       const isNowReady = player.ultiEnergy >= equippedUlti.energyCost;
@@ -763,15 +827,22 @@ export function GameScene() {
     const shakeX = Math.sin(t * 52) * shakeAmp;
     const shakeY = Math.cos(t * 63) * shakeAmp * 0.7;
 
+    const extraLengthOffset = Math.max(0, car.collisionProfile.halfL - 2.2);
     camera.position.x += (targetCamX - camera.position.x) * (1 - Math.exp(-8.5 * dt)) + shakeX;
     camera.position.y +=
-      (3.15 - (player.isBoosting || isFlashTrail ? 0.16 : 0) - camera.position.y) *
+      (3.15 +
+        extraLengthOffset * 0.38 -
+        (player.isBoosting || isFlashTrail ? 0.16 : 0) -
+        camera.position.y) *
         (1 - Math.exp(-6 * dt)) +
       shakeY;
     camera.position.z +=
-      (7.3 + (player.isBoosting || isFlashTrail ? 0.55 : 0) - camera.position.z) *
+      (7.3 +
+        extraLengthOffset * 1.15 +
+        (player.isBoosting || isFlashTrail ? 0.55 : 0) -
+        camera.position.z) *
       (1 - Math.exp(-6 * dt));
-    camera.lookAt(player.x * 0.85, 1.05, -16);
+    camera.lookAt(player.x * 0.85, 1.05 + extraLengthOffset * 0.15, -16);
 
     if (camera instanceof THREE.PerspectiveCamera) {
       const targetFov = 62 + speedNorm * 14 + (player.isBoosting || isFlashTrail ? 9 : 0);

@@ -27,7 +27,7 @@ export const SEED_LEADERBOARD_ENTRIES: LeaderboardEntry[] = [
     distance: 6420,
     maxSpeedKmh: 356,
     trackId: 'midnight-highway',
-    carId: 'titan-apex',
+    carId: 'apex-omega',
     createdAt: '2026-11-18T22:15:00.000Z',
   },
   {
@@ -37,7 +37,7 @@ export const SEED_LEADERBOARD_ENTRIES: LeaderboardEntry[] = [
     distance: 5180,
     maxSpeedKmh: 332,
     trackId: 'cyber-tunnel',
-    carId: 'hyperion-ev',
+    carId: 'nemesis',
     createdAt: '2026-11-24T01:40:00.000Z',
   },
   {
